@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Leaderboard · Dribble Hero</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
+<style>
+  :root {
+    --night: #0d1a2b;
+    --sky: #1b3a5c;
+    --grass: #2f9150;
+    --grass-deep: #277b43;
+    --chalk: #f3f5ee;
+    --kit: #ffbf1f;
+    --kit-deep: #e79b00;
+    --skin: #e7a870;
+    --skin-keeper: #c68754;
+    --hair: #2a1b14;
+    --ink: #0f1826;
+    --accent: #ff5733;
+    --muted: #8fa6bf;
+    --font-display: "Lilita One", "Arial Rounded MT Bold", system-ui, sans-serif;
+    --font-body: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+html, body { height: 100%; }
+body { margin: 0; background: var(--night); color: var(--chalk); font: 600 14px/1.4 var(--font-body); overflow: hidden; }
+[hidden] { display: none !important; }
+  .ov { position: fixed; inset: 0; z-index: 20; box-sizing: border-box; background: #000; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center;
+    padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
+    transition: opacity .5s, visibility 0s; }
+  .ov.off { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .5s, visibility 0s .5s; }
+  .menu h2 { margin: 0; font: 400 clamp(40px, 13vw, 58px)/1 var(--font-display); letter-spacing: .03em; }
+  .by { margin-top: -14px; color: #8a8a8a; font-size: 13px; }
+  .btns { display: flex; flex-direction: column; gap: 12px; width: min(280px, 100%); }
+  .btn { font: 400 22px/1 var(--font-display); letter-spacing: .05em; padding: 16px 20px; border-radius: 999px; border: 2px solid #e0101f; background: transparent; color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .btn.main { background: #e0101f; box-shadow: 0 0 28px rgba(224, 16, 31, .45); }
+  .btn:active { transform: scale(.97); }
+  .btn:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  @media (max-height: 480px) { .ov { gap: 12px; } .menu h2 { font-size: 34px; } .by { margin-top: -6px; } .btns { gap: 8px; } .btn { font-size: 18px; padding: 10px 18px; } .field { padding: 10px 18px; } .err { margin-top: -6px; } .lb { max-height: 40vh; } .lb .row { padding: 5px 14px; } }
+  .lb { width: min(320px, 100%); max-height: 48vh; overflow-y: auto; text-align: left; }
+  .lb .row { display: flex; gap: 12px; align-items: baseline; padding: 8px 14px; border-radius: 12px; font: 800 16px var(--font-body); }
+  .lb .row.me { background: rgba(224, 16, 31, .22); }
+  .lb .rk { width: 22px; color: #8a8a8a; font-variant-numeric: tabular-nums; }
+  .lb .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lb .sc { font-variant-numeric: tabular-nums; }
+  .lb-msg { color: #b9b9b9; font-size: 14px; max-width: 300px; margin: 0 auto; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .ov, .ov.off { transition: none; } }
+</style></head>
+<body>
+<div class="ov menu" id="board" role="dialog" aria-label="Leaderboard">
+  <h2>Leaderboard</h2>
+  <div class="by">Top scores of all players</div>
+  <div class="lb" id="lbList" aria-live="polite"></div>
+  <div class="btns"><button class="btn" id="lbBack" type="button">Back</button></div>
+</div>
+<script>
+(function () {
+  var lbList = document.getElementById('lbList'), rp = null, best = 0, player = '';
+  function bkey(n) { return 'dh-best-' + n.toLowerCase(); }
+  try { player = localStorage.getItem('dh-player') || ''; } catch (e) {}
+  try { if (player) best = parseInt(localStorage.getItem(bkey(player)) || '0', 10) || 0; } catch (e) {}
+  function remote() {
+    if (rp) return rp;
+    var p = Promise.resolve().then(function () {
+      if (!window.claude || !window.claude.use) return null;
+      return Promise.all([window.claude.use('db'), window.claude.use('user')]).then(function (r) {
+        if (!r[0]) return null;
+        return (r[1] ? r[1].id() : Promise.resolve(null)).then(function (id) { return { db: r[0], id: id }; });
+      });
+    }).catch(function () { return null; });
+    p.then(function (r) { if (!r && rp === p) rp = null; });
+    return (rp = p);
+  }
+
+  function lbMsg(t) { lbList.textContent = ''; var p = document.createElement('p'); p.className = 'lb-msg'; p.textContent = t; lbList.appendChild(p); }
+  function showBoard() {
+    lbMsg('Loading…');
+    var live = true;
+    function fail() { lbMsg('The shared leaderboard is not available here. Your best on this device: ' + best); }
+    var timer = setTimeout(function () { if (live) { live = false; fail(); } }, 10000);
+    remote().then(function (r) {
+      if (!r) throw 0;
+      return r.db.collection('board').orderBy('best', 'desc').limit(10).get().then(function (q) {
+        if (!live) return;
+        live = false; clearTimeout(timer);
+        if (q.empty) { lbMsg('No scores yet. Be the first!'); return; }
+        lbList.textContent = '';
+        q.docs.forEach(function (d, i) {
+          var data = d.data() || {}, row = document.createElement('div');
+          row.className = 'row' + (r.id && d.id === r.id ? ' me' : '');
+          [['rk', i + 1], ['nm', r.id && d.id === r.id ? 'You' : 'Player'], ['sc', +data.best || 0]].forEach(function (c) {
+            var sp = document.createElement('span'); sp.className = c[0]; sp.textContent = c[1]; row.appendChild(sp);
+          });
+          lbList.appendChild(row);
+        });
+      });
+    }).catch(function () { if (live) { live = false; clearTimeout(timer); fail(); } });
+  }
+  document.getElementById('lbBack').addEventListener('click', function () { location.href = 'index.html#menu'; });
+  try { document.getElementById('lbBack').focus({ preventScroll: true }); } catch (e) {}
+  showBoard();
+})();
+</script>
+</body></html>

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Dribble</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Bungee+Inline&family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --pitch: #06180e; --chalk: #f3f5ee; --lime: #cdeeb0; --ink: #0a2615; --muted: #9db8a5; --line: rgba(243, 245, 238, .26);
+    --font-title: "Bungee Inline", "Bungee", "Arial Black", system-ui, sans-serif;
+    --font-display: "Bungee", "Arial Black", system-ui, sans-serif;
+    --font-body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --u: 1vw; --v: 1vh;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--pitch); color: var(--chalk); font: 500 15px/1.45 var(--font-body); overflow: hidden; }
+  [hidden] { display: none !important; }
+
+  .ov { position: fixed; inset: 0; z-index: 20; box-sizing: border-box; overflow: hidden auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center;
+    padding: max(20px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left, 0px));
+    background: radial-gradient(ellipse 45% 60% at 50% -5%, rgba(196, 220, 184, .3), transparent 70%), radial-gradient(ellipse 80% 50% at 50% 120%, #123d24, transparent 70%), var(--pitch);
+    transition: opacity .5s, visibility 0s; }
+  .ov.off { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .5s, visibility 0s .5s; }
+  .ov::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(45deg, transparent 0 15px, rgba(235, 245, 230, .13) 15px 16.5px), repeating-linear-gradient(-45deg, transparent 0 15px, rgba(235, 245, 230, .13) 15px 16.5px);
+    -webkit-mask-image: radial-gradient(ellipse 60% 70% at 12% 0%, #000, transparent 70%); mask-image: radial-gradient(ellipse 60% 70% at 12% 0%, #000, transparent 70%); }
+  .ov::after { content: ""; position: absolute; inset: 0 calc(4 * var(--u)); border-inline: 3px solid var(--line); pointer-events: none; }
+  .ov > * { position: relative; z-index: 1; }
+
+  .menu { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); align-content: safe center; align-items: center; gap: 0 calc(4 * var(--u)); text-align: left;
+    padding-left: max(calc(7 * var(--u)), calc(env(safe-area-inset-left, 0px) + 24px)); padding-right: max(calc(7 * var(--u)), calc(env(safe-area-inset-right, 0px) + 24px)); }
+  .tag { margin: 0 0 clamp(8px, calc(2.5 * var(--v)), 18px); font: 700 clamp(10px, calc(1.5 * var(--u)), 15px)/1.5 var(--font-body); letter-spacing: .38em; text-transform: uppercase; color: var(--lime); }
+  .title { margin: 0; white-space: nowrap; font: 400 clamp(40px, min(calc(7.8 * var(--u)), calc(24 * var(--v))), 130px)/.92 var(--font-title); letter-spacing: .01em; text-shadow: .06em .07em 0 #0a2d17; }
+  .sub { margin: clamp(10px, calc(3 * var(--v)), 22px) 0 0; max-width: 20em; font: 400 clamp(15px, calc(2 * var(--u)), 22px)/1.4 var(--font-body); color: #e6efe0; }
+  .panel { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .panel::before { content: ""; position: absolute; left: 50%; top: 50%; width: min(calc(80 * var(--v)), 130%); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid var(--line); border-radius: 50%; z-index: -1; pointer-events: none; }
+
+  .btns { display: flex; flex-direction: column; gap: clamp(8px, calc(2 * var(--v)), 12px); width: min(300px, 100%); }
+  .btn { font: 400 clamp(16px, calc(2.2 * var(--u)), 20px)/1 var(--font-display); letter-spacing: .04em; padding: clamp(10px, calc(2.6 * var(--v)), 16px) 16px; border-radius: 16px; border: 3px solid var(--chalk); background: rgba(0, 0, 0, .28); color: var(--chalk); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .btn.main { background: var(--chalk); color: var(--ink); }
+  .btn:active { transform: scale(.97); }
+  .btn:focus-visible, .link:focus-visible { outline: 3px solid var(--lime); outline-offset: 3px; }
+  .how { max-width: 360px; margin: 0; color: #c7d6c8; font-size: 14px; line-height: 1.5; text-align: left; }
+  .meta { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px 20px; color: var(--muted); font-size: 13px; }
+  .meta b { color: var(--chalk); margin-left: 6px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .link { margin-left: 10px; font: 700 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--lime); background: none; border: 0; border-bottom: 1.5px solid var(--lime); padding: 6px 2px; cursor: pointer; }
+
+
+  .login h2, .gate h2 { margin: 0; font: 400 clamp(30px, 6vw, 48px)/1 var(--font-title); text-shadow: .06em .07em 0 #0a2d17; }
+  .by { margin: -4px 0 0; color: var(--muted); font-size: 14px; }
+  .field { width: min(360px, 100%); box-sizing: border-box; font: 700 18px var(--font-body); color: var(--chalk); background: rgba(0, 0, 0, .35); border: 3px solid var(--line); border-radius: 18px; padding: 14px 18px; text-align: center; outline: none; }
+  .field:focus { border-color: var(--lime); }
+  .err { min-height: 1em; margin: 0; color: #ffb4a8; font-size: 13px; }
+  .note { max-width: 320px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+  .gate { gap: 14px; z-index: 30; }
+  .gate svg { width: 72px; height: 72px; color: var(--lime); animation: turn 2.6s ease-in-out infinite; }
+  .gate p { max-width: 320px; margin: 0; color: #c7d6c8; font-size: 15px; line-height: 1.5; }
+  .gate .link { margin: 6px 0 0; }
+  @keyframes turn { 0%, 20% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
+  .hack { padding: 0; gap: 0; z-index: 25; cursor: pointer; background: #000; transition: opacity .15s; }
+  .hack.off { transition: opacity .5s, visibility 0s .5s; }
+  .hack canvas { display: block; width: 100%; height: 100%; }
+  .hack::before { display: none; }
+  .hack::after { content: ""; position: absolute; inset: 0; border: 0; pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .3) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .65)); }
+  /* held upright on a phone: turn the menu sideways so it is always landscape */
+  @media (orientation: portrait) and (max-width: 700px) {
+    .menu { --u: 1dvh; --v: 1vw; inset: auto; top: 0; left: 0; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: translateX(100vw) rotate(90deg); padding: 16px calc(7 * var(--u)); }
+  }
+  @media (max-height: 480px), (orientation: portrait) and (max-width: 700px) { .ov { gap: 10px; } .btns { gap: 8px; } .how { font-size: 13px; } .field { padding: 10px 16px; } .login h2, .gate h2 { font-size: 30px; } }
+  @media (prefers-reduced-motion: reduce) { .ov, .ov.off { transition: none; } .gate svg { animation: none; } }
+</style></head>
+<body>
+<div class="ov menu off" id="menu" role="dialog" aria-label="Main menu">
+  <div class="panel">
+    <div class="btns">
+      <button class="btn main" id="play" type="button">Play</button>
+      <button class="btn" id="lbBtn" type="button">Leaderboard</button>
+      <button class="btn" id="how" type="button" aria-expanded="false">How to play</button>
+    </div>
+    <p class="how" id="howText" hidden>Drag the left side of the screen to dribble. Use Spin and Step to beat defenders, hold Run to sprint, and hit Shoot to score past Khan and Courtois. Three tackles and it is full time.</p>
+    <div class="meta">
+      <span class="mbest">Best<b id="mbest">0</b></span>
+      <span class="who">Player<b id="who"></b><button class="link" id="switchBtn" type="button">Switch</button></span>
+    </div>
+  </div>
+  <div class="intro">
+    <p class="tag">Beat the defence. Own the pitch.</p>
+    <h1 class="title">Dribble</h1>
+    <p class="sub">Weave past the defenders and keep the ball at your feet.</p>
+  </div>
+</div>
+<div class="ov login off" id="login" role="dialog" aria-label="Player login">
+  <h2>Player Login</h2>
+  <div class="by">Pick a name for the leaderboard</div>
+  <input class="field" id="nameIn" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Your name" aria-label="Player name">
+  <p class="err" id="loginErr" role="alert"></p>
+  <div class="btns"><button class="btn main" id="loginBtn" type="button">Log in</button></div>
+  <p class="note">Your name is visible only to the game owner. The leaderboard shows scores only.</p>
+</div>
+<div class="ov gate off" id="gate" role="dialog" aria-label="Enable landscape mode">
+  <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><rect x="14" y="4" width="20" height="40" rx="4"/><path d="M21 38h6"/></svg>
+  <h2>Enable landscape mode</h2>
+  <p>Turn on auto-rotate and turn your phone sideways to enter the game.</p>
+  <button class="link" id="skipGate" type="button">Continue anyway</button>
+</div>
+<div class="ov hack off" id="hack" aria-hidden="true"><canvas id="hackCv"></canvas></div>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  var gate = $('gate'), menu = $('menu'), loginEl = $('login'), playBtn = $('play'), howBtn = $('how'), howText = $('howText');
+  var nameIn = $('nameIn'), loginErr = $('loginErr'), whoEl = $('who'), mbest = $('mbest');
+  var player = '', best = 0, rp = null, endTimer = 0;
+  function bkey(n) { return 'dh-best-' + n.toLowerCase(); }
+  function setBest(b) { best = b; mbest.textContent = b; }
+  function loadBest() { var b = 0; try { b = parseInt(localStorage.getItem(bkey(player)) || '0', 10) || 0; } catch (e) {} setBest(b); }
+  try { player = localStorage.getItem('dh-player') || ''; } catch (e) {}
+  if (player) loadBest(); else setBest(0);
+  function remote() {
+    if (rp) return rp;
+    var p = Promise.resolve().then(function () {
+      if (!window.claude || !window.claude.use) return null;
+      return Promise.all([window.claude.use('db'), window.claude.use('user')]).then(function (r) {
+        if (!r[0]) return null;
+        return (r[1] ? r[1].id() : Promise.resolve(null)).then(function (id) { return { db: r[0], id: id }; });
+      });
+    }).catch(function () { return null; });
+    p.then(function (r) { if (!r && rp === p) rp = null; });
+    return (rp = p);
+  }
+  function syncScore() {
+    if (!player) return;
+    remote().then(function (r) {
+      if (!r || !r.id) return;
+      var ref = r.db.collection('scores').doc(r.id);
+      return ref.get().then(function (s) {
+        var d = s.exists ? s.data() : null, rb = d && +d.best || 0;
+        if (rb > best) { setBest(rb); try { localStorage.setItem(bkey(player), String(rb)); } catch (e) {} }
+        var w = (best > 0 && (!d || d.name !== player || best > rb)) ? ref.set({ name: player, best: best, at: Date.now() }) : Promise.resolve();
+        return w.then(function () {
+          var bref = r.db.collection('board').doc(r.id);
+          return bref.get().then(function (bs) { var bd = bs.exists ? bs.data() : null; if (best > 0 && (!bd || best > (+bd.best || 0))) return bref.set({ best: best }); });
+        });
+      });
+    }).catch(function () {});
+  }
+
+  function doLogin() {
+    var n = nameIn.value.replace(/\s+/g, ' ').trim();
+    if (n.length < 2) { loginErr.textContent = 'Enter a name with at least 2 characters.'; return; }
+    player = n.slice(0, 16); loginErr.textContent = '';
+    try { localStorage.setItem('dh-player', player); } catch (e) {}
+    loadBest(); openMenu();
+  }
+  $('loginBtn').addEventListener('click', doLogin);
+  nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); doLogin(); } });
+  $('switchBtn').addEventListener('click', function () {
+    player = ''; try { localStorage.removeItem('dh-player'); } catch (e) {}
+    setBest(0); nameIn.value = ''; openMenu();
+  });
+  playBtn.addEventListener('click', function () { location.href = 'game.html'; });
+  $('lbBtn').addEventListener('click', function () { location.href = 'leaderboard.html'; });
+  howBtn.addEventListener('click', function () {
+    howText.hidden = !howText.hidden;
+    howBtn.setAttribute('aria-expanded', String(!howText.hidden));
+  });
+
+  // ---- 3-second "hacking" screen: green code running on a terminal, then ACCESS GRANTED
+  var hackEl = $('hack'), hc = $('hackCv'), hx = hc.getContext('2d');
+  var hackRun = false, hackLines = [], hackT0 = 0, hw = 0, hh = 0, hdpr = 1, cols = [], HACK_MS = 3000, GRANT_AT = 2300;
+  var RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var G = '#00ff41', MONO = 'ui-monospace, Menlo, Consolas, "Courier New", monospace';
+  var GLYPH = '01{}[]<>/|;:=+*#$%&ｱｲｳｴｵｶｷｸｹｺｻｼｽ';
+  var SRC = ['> connect dribble://mainframe:2222', '> scanning ports ........ done', '> bypassing firewall ...... OK', '> injecting payload', '> decrypting vault.key', '> escalating privileges', '> mounting /dev/hero0', '> loading dribble.core'];
+  var CODE = ['for (i = 0; i < n; i++) key[i] ^= seed;', 'if (auth(token) == 0) return GRANT;', 'while (!sync) { rotate(buf, 13); }', 'const hash = sha(salt + node[7]);', 'mem.write(0x7FFF, payload, len);', 'def crack(vault): return vault.unlock(key)', 'int shell = spawn("hero.sh");', 'buf = decode(stream) >> 4 | mask;'];
+  var MOD = ['kernel.patch', 'proxy.tunnel', 'vault.sync', 'hero.core', 'keygen.bin'];
+  function hexs(n) { var s = ''; while (n--) s += '0123456789ABCDEF'.charAt(Math.random() * 16 | 0); return s; }
+  function makeLines() {
+    var out = [], i, r;
+    for (i = 0; i < 100; i++) {
+      r = i % 5;
+      out.push(r === 0 ? SRC[(i / 5 | 0) % SRC.length] : r === 1 ? '0x' + hexs(8) + '  ' + [hexs(2), hexs(2), hexs(2), hexs(2), hexs(2), hexs(2), hexs(2), hexs(2)].join(' ')
+        : r === 2 ? CODE[(i * 3) % CODE.length] : r === 3 ? '[ OK ] ' + MOD[i % MOD.length] + ' ' + hexs(6) : CODE[(i * 7 + 2) % CODE.length]);
+    }
+    return out;
+  }
+  function hackFrame(now) {
+    if (!hackRun) return;
+    var e = Math.max(0, now - hackT0), w = hw, h = hh, m = Math.min(w, h), i, c, k;
+    hx.setTransform(hdpr, 0, 0, hdpr, 0, 0);
+    hx.fillStyle = '#000'; hx.fillRect(0, 0, w, h);
+    // falling code rain
+    var cs = Math.max(12, m / 22), nC = Math.ceil(w / cs), rows = h / cs + 14;
+    hx.font = cs + 'px ' + MONO; hx.textAlign = 'left'; hx.textBaseline = 'top';
+    for (c = 0; c < nC; c++) {
+      if (!cols[c]) cols[c] = { v: 7 + Math.random() * 13, o: Math.random() * rows };
+      var head = ((e / 1000 * cols[c].v + cols[c].o) % rows + rows) % rows;
+      for (k = 0; k < 12; k++) {
+        var r = head - k; if (r < 0 || r > h / cs) continue;
+        hx.globalAlpha = (1 - k / 12) * 0.55; hx.fillStyle = k ? G : '#d8ffe0';
+        hx.fillText(GLYPH.charAt((c * 31 + Math.floor(r) * 17 + Math.floor(e / 90) * (k + 1)) % GLYPH.length), c * cs, r * cs);
+      }
+    }
+    hx.globalAlpha = 1;
+    // terminal window
+    var fs = Math.max(11, Math.min(17, m / 24)), lh = fs * 1.38, px = m * 0.06, py = m * 0.06, pw = w - 2 * px, ph = h - 2 * py, hd = lh * 1.9, ft = lh * 2.3;
+    hx.fillStyle = 'rgba(0, 12, 2, .86)'; hx.fillRect(px, py, pw, ph);
+    hx.strokeStyle = G; hx.lineWidth = 1.5; hx.shadowColor = G; hx.shadowBlur = 14; hx.strokeRect(px, py, pw, ph); hx.shadowBlur = 0;
+    hx.fillStyle = G; hx.font = 'bold ' + fs + 'px ' + MONO; hx.textBaseline = 'middle';
+    hx.fillText('root@dribble:~# ./dribble_hero --override', px + fs, py + hd / 2);
+    hx.fillRect(px, py + hd, pw, 1);
+    hx.font = fs + 'px ' + MONO; hx.textBaseline = 'alphabetic';
+    var n = Math.max(3, Math.floor((ph - hd - ft) / lh)), total = Math.min(hackLines.length, Math.floor(e / 34) + 1), s0 = Math.max(0, total - n);
+    hx.save(); hx.beginPath(); hx.rect(px, py + hd + 1, pw, ph - hd - ft); hx.clip();
+    for (i = s0; i < total; i++) { hx.fillStyle = i % 5 === 1 ? '#00a82b' : G; hx.fillText(hackLines[i], px + fs, py + hd + (i - s0 + 1) * lh - lh * 0.25); }
+    if (Math.floor(e / 160) % 2 === 0) { hx.fillStyle = G; hx.fillRect(px + fs, py + hd + Math.min(total - s0, n - 1) * lh + lh * 0.08, fs * 0.6, lh * 0.8); }
+    hx.restore();
+    // progress bar
+    var pct = Math.min(1, e / GRANT_AT), bw = pw - 2 * fs, by = py + ph - ft + lh * 0.5;
+    hx.fillStyle = G; hx.fillText('DECRYPTING ' + Math.round(pct * 100) + '%', px + fs, by);
+    hx.strokeRect(px + fs, by + lh * 0.3, bw, lh * 0.6); hx.fillRect(px + fs + 2, by + lh * 0.3 + 2, (bw - 4) * pct, lh * 0.6 - 4);
+    // access granted
+    if (e > GRANT_AT) {
+      var a = Math.min(1, (e - GRANT_AT) / 120);
+      hx.fillStyle = 'rgba(0, 0, 0, ' + 0.72 * a + ')'; hx.fillRect(px, py, pw, ph);
+      hx.globalAlpha = a; hx.textAlign = 'center'; hx.textBaseline = 'middle'; hx.fillStyle = G; hx.shadowColor = G; hx.shadowBlur = 26;
+      hx.font = 'bold ' + Math.min(pw / 9.5, m / 6) + 'px ' + MONO; hx.fillText('ACCESS GRANTED', w / 2, h / 2);
+      hx.shadowBlur = 0; hx.globalAlpha = 1; hx.textAlign = 'left';
+    }
+    if (!RM) hc.style.opacity = String(0.92 + Math.random() * 0.08);
+    requestAnimationFrame(hackFrame);
+  }
+  function startHack() {
+    hackEl.classList.remove('off');
+    var r = hackEl.getBoundingClientRect(); hw = r.width; hh = r.height; hdpr = Math.min(window.devicePixelRatio || 1, 2);
+    hc.width = Math.round(hw * hdpr); hc.height = Math.round(hh * hdpr);
+    hackLines = makeLines(); cols = []; hackRun = true; hackT0 = performance.now();
+    endTimer = setTimeout(openMenu, HACK_MS);
+    requestAnimationFrame(hackFrame);
+  }
+  hackEl.addEventListener('click', function () { openMenu(); });
+
+  function openMenu() {
+    clearTimeout(endTimer); hackRun = false; hackEl.classList.add('off'); gate.classList.add('off');
+    if (!player) {
+      menu.classList.add('off'); loginEl.classList.remove('off');
+      try { nameIn.focus({ preventScroll: true }); } catch (e) {}
+      return;
+    }
+    loginEl.classList.add('off');
+    mbest.textContent = best;
+    whoEl.textContent = player;
+    menu.classList.remove('off');
+    try { playBtn.focus({ preventScroll: true }); } catch (e) {}
+    syncScore();
+  }
+  var land = window.matchMedia('(orientation: landscape)');
+  function enter() { gate.classList.add('off'); startHack(); }
+  $('skipGate').addEventListener('click', enter);
+  if (location.hash === '#menu') openMenu();   // coming back from the game or leaderboard: skip the intro
+  else if (land.matches) startHack();
+  else {
+    gate.classList.remove('off');   // ask for landscape first, then run the hack intro
+    var onTurn = function () { if (land.matches && !gate.classList.contains('off')) enter(); };
+    if (land.addEventListener) land.addEventListener('change', onTurn); else land.addListener(onTurn);
+  }
+  try { screen.orientation.lock('landscape').catch(function () {}); } catch (e) {}
+})();
+</script>
+</body></html>
