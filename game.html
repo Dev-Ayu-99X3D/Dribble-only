@@ -511,20 +511,21 @@
     gm.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x || 0, y || 0, z || 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx || 0, 0, 0)), new THREE.Vector3(sx || 1, sy || 1, sz || 1)));
     var pa = gm.attributes.position.array, na = gm.attributes.normal.array, n = pa.length;
     for (i = 0; i < n; i++) { this.p.push(pa[i]); this.n.push(na[i]); }
+    for (i = 0; i < n / 3; i++) (this.s || (this.s = [])).push(SKINS[col] ? 1 : 0);
     if (kit) this.k.push([this.c.length, n]);
     for (i = 0; i < n; i += 3) this.c.push(cc.r, cc.g, cc.b);
     geo.dispose(); gm.dispose(); return this;
   };
   Seg.prototype.mesh = function (parent) {
     var g = new THREE.BufferGeometry(), ca = new THREE.Float32BufferAttribute(this.c, 3);
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', ca);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', ca); g.setAttribute('aSk', new THREE.Float32BufferAttribute(this.s, 1));
     var m = new THREE.Mesh(g, VMAT || (VMAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 })));
     parent.add(m); this.ctl.parts.push({ c: ca, k: this.k }); return m;
   };
 
   function person(kit, glove, o) {
     o = o || {};
-    var skin = o.skin || (glove ? C.skinKeeper : C.skin), trim = o.trim || '#f3f5ee', shorts = o.shorts || '#16161d', boot = o.boot || '#111116', sole = o.sole || '#f3f5ee', hair = o.hair || C.hair, hs = o.hs || 0;
+    var skin = sk(o.skin || (glove ? C.skinKeeper : C.skin)), trim = o.trim || '#f3f5ee', shorts = o.shorts || '#16161d', boot = o.boot || '#111116', sole = o.sole || '#f3f5ee', hair = o.hair || C.hair, hs = o.hs || 0;
     var ctl = { parts: [], color: { set: function (hex) {
       var c = new THREE.Color(hex);
       ctl.parts.forEach(function (q) { q.k.forEach(function (r) { for (var i = r[0]; i < r[0] + r[1]; i += 3) { q.c.array[i] = c.r; q.c.array[i + 1] = c.g; q.c.array[i + 2] = c.b; } }); q.c.needsUpdate = true; });
@@ -709,6 +710,124 @@
     var pts = new THREE.Points(fxGeo, new THREE.PointsMaterial({ size: 5, vertexColors: true, blending: add, transparent: true, depthWrite: false })); pts.frustumCulled = false; scene.add(pts);
     syncGL();
   }
+  // ---- graphics layer: PBR maps, AO, SSS, rim, reflection, caustics, fog, bloom, ACES
+  var GX = null, SKINS = {};
+  function sk(c) { SKINS[c] = 1; return c; }
+  function gfxInit() {
+    var gl2 = renderer.capabilities.isWebGL2, T = THREE, ground = [], cast = [];
+    var U = { uT: { value: 0 }, uRes: { value: new T.Vector2(1, 1) }, uRefl: { value: null }, uP: { value: [] } };
+    for (var i = 0; i < 8; i++) U.uP.value.push(new T.Vector3(0, 0, 0.01));
+    var N = 'float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}' +
+      'float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}' +
+      'float fbm(vec2 p){return .5*vn(p)+.3*vn(p*2.1)+.2*vn(p*4.3);}\n';
+
+    // tileable procedural height, turned into normal and roughness maps
+    var S = 256, H = [], x, y;
+    function hs(a, b, m) { var v = Math.sin((a % m) * 127.1 + (b % m) * 311.7) * 43758.5453; return v - Math.floor(v); }
+    function pn(a, b, m) { var i = Math.floor(a), j = Math.floor(b), f = a - i, g = b - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
+      return (hs(i, j, m) * (1 - f) + hs(i + 1, j, m) * f) * (1 - g) + (hs(i, j + 1, m) * (1 - f) + hs(i + 1, j + 1, m) * f) * g; }
+    for (y = 0; y < S; y++) for (x = 0; x < S; x++) H.push(pn(x / 8, y / 8, 32) * 0.55 + pn(x / 2, y / 2, 128) * 0.45);
+    function at(a, b) { return H[((b + S) % S) * S + (a + S) % S]; }
+    function tex(fn) { var d = new Uint8Array(S * S * 4); for (var b = 0; b < S; b++) for (var a = 0; a < S; a++) d.set(fn(a, b), (b * S + a) * 4);
+      var t = new T.DataTexture(d, S, S, T.RGBAFormat); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; }
+    var nMap = tex(function (a, b) { var v = new T.Vector3((at(a - 1, b) - at(a + 1, b)) * 2.5, (at(a, b - 1) - at(a, b + 1)) * 2.5, 1).normalize(); return [v.x * 127 + 128, v.y * 127 + 128, v.z * 127 + 128, 255]; });
+    var rMap = tex(function (a, b) { var v = 190 + at(a, b) * 65; return [v, v, v, 255]; });
+
+    function patch(m, kind) {
+      m.customProgramCacheKey = function () { return 'gx-' + kind; };
+      m.onBeforeCompile = function (sh) {
+        Object.assign(sh.uniforms, U);
+        function after(k, code) { sh.fragmentShader = sh.fragmentShader.replace('#include <' + k + '>', '#include <' + k + '>\n' + code); }
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; varying float vSk; attribute float aSk;')
+          .replace('#include <fog_vertex>', '#include <fog_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz; vSk=aSk;');
+        after('common', 'varying vec3 vW; varying float vSk; uniform float uT; uniform vec2 uRes; uniform sampler2D uRefl; uniform vec3 uP[8];\n' + N);
+        var light = 'float fr=pow(1.-saturate(dot(geometry.normal,geometry.viewDir)),3.);\n';
+        if (kind === 'ground') {
+          ['normal_fragment_maps', 'roughnessmap_fragment'].forEach(function (k) { sh.fragmentShader = sh.fragmentShader.replace('#include <' + k + '>', T.ShaderChunk[k].replace(/vUv/g, '(vec2(vW.x,-vW.z)/48.)')); });
+          after('map_fragment', 'float wet=smoothstep(.55,.68,fbm(vW.xz/75.)); diffuseColor.rgb*=(.8+.4*fbm(vW.xz/11.))*(1.-.3*wet);');
+          sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', 'roughnessFactor=mix(roughnessFactor,.12,wet);\n#include <metalnessmap_fragment>');
+          light += 'float ao=(1.-.4*(1.-smoothstep(0.,30.,200.-abs(vW.x))))*(1.-.4*(1.-smoothstep(0.,30.,vW.z+18.)));\n' +
+            'for(int i=0;i<8;i++) ao*=1.-.55*(1.-smoothstep(0.,uP[i].z,distance(vW.xz,uP[i].xy)));\n' +
+            'reflectedLight.indirectDiffuse*=ao; reflectedLight.directDiffuse*=mix(1.,ao,.6);\n' +
+            'vec2 q=vW.xz/15.; float ca=pow(1.-abs(vn(q+uT*vec2(.7,.3))-vn(q*1.4-uT*vec2(.4,-.6))),14.);\n' +
+            'reflectedLight.directDiffuse+=vec3(.25,.6,.65)*ca*wet*.45;\n' +
+            'vec2 uv=gl_FragCoord.xy/uRes; uv.y=1.-uv.y; uv+=(vec2(vn(q*2.+uT),vn(q*2.-uT))-.5)*.012;\n' +
+            'reflectedLight.indirectSpecular+=texture2D(uRefl,uv).rgb*wet*(.3+.7*fr);\n';
+        } else {
+          light += 'float ao=mix(.62,1.,smoothstep(0.,34.,vW.y)); reflectedLight.indirectDiffuse*=ao;\n' +
+            'reflectedLight.indirectDiffuse+=vec3(.3,.55,1.)*fr*.6;\n' +
+            '#if NUM_DIR_LIGHTS > 0\nvec3 L=directionalLights[0].direction; float nl=dot(geometry.normal,L);\n' +
+            'float sss=(saturate((nl+.6)/1.6)-saturate(nl))*.8+pow(saturate(dot(geometry.viewDir,-L)),3.)*.6+fr*.25;\n' +
+            'reflectedLight.directDiffuse+=vSk*diffuseColor.rgb*vec3(1.,.3,.18)*sss;\n#endif\n';
+        }
+        after('lights_fragment_end', light);
+        // volumetric fog: drifting height haze plus in-scatter from the four floodlights
+        after('fog_fragment', 'vec3 rd=vW-cameraPosition; float len=length(rd); rd/=len;\n' +
+          'float den=(.4+1.2*fbm(vW.xz/110.+uT*.12))*exp(-max(vW.y,0.)/40.);\n' +
+          'gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.22,.36,.52),1.-exp(-len*.00032*den));\n' +
+          'for(int i=0;i<4;i++){vec3 oc=cameraPosition-vec3((i==0||i==2)?-232.:232.,132.,i<2?30.:570.); float b=dot(oc,rd); float h=sqrt(max(dot(oc,oc)-b*b,100.));\n' +
+          'gl_FragColor.rgb+=vec3(1.,.92,.72)*(atan((len+b)/h)-atan(b/h))/h*3.5;}');
+      };
+      m.needsUpdate = true;
+    }
+
+    var seen = [], sun;
+    scene.traverse(function (o) {
+      if (o.isDirectionalLight) sun = o;
+      if (o.isHemisphereLight) o.intensity = 0.72;
+      if (!o.isMesh) return;
+      var m = o.material, isG = o.geometry.type.indexOf('Plane') === 0 && m.isMeshStandardMaterial;
+      if (m.isMeshBasicMaterial && m.color.getHex() === 0xfff6d6) m.color.multiplyScalar(5);   // emissive lamps
+      if (!m.isMeshStandardMaterial) return;
+      if (isG) { ground.push(o); o.receiveShadow = true; m.normalMap = nMap; m.normalScale.set(0.8, 0.8); m.roughnessMap = rMap; }
+      else cast.push(o);
+      if (m.color.getHex() === 0xc4000f) { m.emissive.setHex(0xff1522); m.emissiveIntensity = 1.6; }   // LED boards
+      if (seen.indexOf(m) < 0) { seen.push(m); patch(m, isG ? 'ground' : 'body'); }
+    });
+    if (SHMAT) SHMAT.visible = false;   // real shadows replace the blob decals
+
+    cast.forEach(function (o) { o.castShadow = true; });
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+    sun.intensity = 1.1; sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.6;
+    var sc = sun.shadow.camera; sc.left = sc.bottom = -270; sc.right = sc.top = 270; sc.far = 900; sc.updateProjectionMatrix(); scene.add(sun.target);
+
+    var shaft = new T.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
+      vertexShader: 'varying vec3 n,e,w; varying float k; void main(){vec4 mv=modelViewMatrix*vec4(position,1.); n=normalMatrix*normal; e=-mv.xyz; w=(modelMatrix*vec4(position,1.)).xyz; k=uv.y; gl_Position=projectionMatrix*mv;}',
+      fragmentShader: 'uniform float uT; varying vec3 n,e,w; varying float k;' + N + 'void main(){float a=pow(abs(dot(normalize(n),normalize(e))),2.)*k*(.5+fbm(w.xy/28.+uT*.3)); gl_FragColor=vec4(vec3(1.,.92,.72)*a*.13,1.);}' });
+    [[-232, 30], [232, 30], [-232, 570], [232, 570]].forEach(function (l) { var c = new T.Mesh(new T.ConeGeometry(70, 132, 24, 1, true), shaft); c.position.set(l[0], 66, l[1]); scene.add(c); });
+
+    var type = gl2 ? T.HalfFloatType : T.UnsignedByteType;
+    function target(C) { return new C(4, 4, { type: type }); }
+    var main = target(gl2 ? T.WebGLMultisampleRenderTarget : T.WebGLRenderTarget), refl = target(T.WebGLRenderTarget), a = target(T.WebGLRenderTarget), b = target(T.WebGLRenderTarget);
+    U.uRefl.value = refl.texture;
+    var mirror = new T.PerspectiveCamera(), flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), qs = new T.Scene(), quad = new T.Mesh(new T.PlaneGeometry(2, 2)); qs.add(quad);
+    function pass(fs, u) { return new T.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 v; uniform sampler2D t; ' + fs }); }
+    var bright = pass('uniform float th; void main(){vec3 c=texture2D(t,v).rgb; float m=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(c*max(m-th,0.)/max(m,.001),1.);}', { t: { value: main.texture }, th: { value: gl2 ? 1.4 : 0.92 } });
+    var blur = pass('uniform vec2 d; void main(){vec3 c=texture2D(t,v).rgb*.227; c+=(texture2D(t,v+d*1.385).rgb+texture2D(t,v-d*1.385).rgb)*.316; c+=(texture2D(t,v+d*3.23).rgb+texture2D(t,v-d*3.23).rgb)*.07; gl_FragColor=vec4(c,1.);}', { t: { value: null }, d: { value: new T.Vector2() } });
+    var aces = pass('uniform sampler2D bl; void main(){vec3 c=texture2D(t,v).rgb+texture2D(bl,v).rgb*.9; c=pow(c,vec3(2.2))*1.15; c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.); gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}', { t: { value: main.texture }, bl: { value: a.texture } });
+    function draw(m, to) { quad.material = m; renderer.setRenderTarget(to); renderer.render(qs, flat); }
+    var size = new T.Vector2();
+
+    GX = function () {
+      renderer.getDrawingBufferSize(size);
+      var w = size.x, h = size.y, qw = Math.max(1, w >> 2), qh = Math.max(1, h >> 2);
+      if (main.width !== w || main.height !== h) { main.setSize(w, h); refl.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); a.setSize(qw, qh); b.setSize(qw, qh); U.uRes.value.set(w, h); }
+      if (!reduceMotion) U.uT.value = performance.now() / 1000;
+      var things = [G.player, G.keeper, G.ball].concat(G.defs);
+      U.uP.value.forEach(function (v, i) { var o = things[i]; if (o && o.visible) v.set(o.position.x, o.position.z, o === G.ball ? 9 : 20); else v.set(0, 0, 0.01); });
+      sun.position.set(G.look.x - 160, 250, G.look.z + 140); sun.target.position.copy(G.look);
+      renderer.shadowMap.needsUpdate = true;
+      mirror.copy(camera); mirror.position.y *= -1; mirror.lookAt(G.look.x, -G.look.y, G.look.z);
+      ground.forEach(function (o) { o.visible = false; });
+      renderer.setRenderTarget(refl); renderer.render(scene, mirror);
+      ground.forEach(function (o) { o.visible = true; });
+      renderer.setRenderTarget(main); renderer.render(scene, camera);
+      draw(bright, a);
+      for (var i = 1; i <= 2; i++) { blur.uniforms.t.value = a.texture; blur.uniforms.d.value.set(i / qw, 0); draw(blur, b); blur.uniforms.t.value = b.texture; blur.uniforms.d.value.set(0, i / qh); draw(blur, a); }
+      draw(aces, null);
+    };
+  }
+
   function syncGL() { if (renderer) renderer.setSize(cv.width, cv.height, false); }
   window.addEventListener('resize', syncGL);
 
@@ -772,7 +891,7 @@
     G.look.x += ((P.x - 180) * 0.9 - G.look.x) * ca; G.look.z += (P.y - 140 - G.look.z) * ca;
     if (shake > 0 && !reduceMotion) { camera.position.x += rand(-3, 3); camera.position.y += rand(-2, 2); }
     camera.lookAt(G.look);
-    renderer.render(scene, camera);
+    if (GX) GX(); else renderer.render(scene, camera);
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(glc, 0, 0, cv.width, cv.height);
   }
 
@@ -804,6 +923,7 @@
     }
   }
   try { if (window.THREE) init3D(); } catch (e) { renderer = null; }
+  try { if (renderer) gfxInit(); } catch (e) { console.warn('graphics layer off', e); }
   layout();
   function goFull() {
     var el = document.documentElement, rf = el.requestFullscreen || el.webkitRequestFullscreen;
